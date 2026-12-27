@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>三秒畫憶 - 零設定多人派對版</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; }
+  body { background: #eef2ff; color: #1e293b; display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; padding: 16px; }
+  .container { background: #ffffff; width: 100%; max-width: 820px; border-radius: 16px; box-shadow: 0 10px 30px rgba(30,41,59,0.1); padding: 24px; text-align: center; margin-top: 12px; }
+  h1 { font-size: 28px; margin-bottom: 10px; color: #0f172a; }
+  h2 { font-size: 20px; margin: 14px 0 10px; color: #334155; }
+  p { color: #475569; margin-bottom: 16px; line-height: 1.5; }
+  .hidden { display: none !important; }
+
+  button { background: #4f46e5; color: white; border: none; padding: 11px 22px; font-size: 16px; border-radius: 10px; cursor: pointer; font-weight: bold; transition: 0.2s; margin: 4px; }
+  button:hover { background: #4338ca; transform: translateY(-1px); }
+  button:disabled { background: #94a3b8; cursor: not-allowed; transform: none; }
+  button.secondary { background: #64748b; }
+  button.success { background: #16a34a; }
+  button.outline { background: #fff; color: #4f46e5; border: 2px solid #4f46e5; }
+
+  input[type="text"], select {
+    padding: 10px 14px; font-size: 16px; border: 2px solid #cbd5e1; border-radius: 10px; outline: none; margin: 6px;
+  }
+  input[type="text"]:focus, select:focus { border-color: #4f46e5; }
+
+  .lobby-box { background: #f8fafc; border: 2px solid #e2e8f0; border-radius: 12px; padding: 16px; margin: 14px 0; }
+  .room-code { font-size: 36px; font-weight: 900; letter-spacing: 6px; color: #4f46e5; margin: 6px 0; }
+  .player-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+  .player-badge { background: #e0e7ff; color: #3730a3; padding: 6px 14px; border-radius: 99px; font-weight: bold; font-size: 14px; }
+  .player-badge.host { background: #fef3c7; color: #b45309; border: 1px solid #f59e0b; }
+
+  .settings-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; align-items: center; margin: 10px 0; }
+
+  /* 畫圖區 */
+  .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 18px; font-weight: bold; }
+  .timer { color: #ef4444; font-size: 26px; background: #fee2e2; padding: 4px 14px; border-radius: 99px; min-width: 74px; }
+  .word-box { font-size: 34px; font-weight: 900; color: #1d4ed8; margin: 8px 0 14px; letter-spacing: 2px; }
+  .canvas-wrap { position: relative; display: inline-block; border: 3px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; touch-action: none; max-width: 100%; }
+  canvas { display: block; cursor: crosshair; background: #fff; max-width: 100%; height: auto; }
+  .overlay { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.85); color: #fff; display: flex; justify-content: center; align-items: center; font-size: 26px; font-weight: bold; }
+
+  /* 作答與結算網格 */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 12px; margin: 16px 0; text-align: left; }
+  .card { background: #f8fafc; border: 2px solid #e2e8f0; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .card.correct { border-color: #22c55e; background: #f0fdf4; }
+  .card.wrong { border-color: #ef4444; background: #fef2f2; }
+  .card-num { font-size: 12px; font-weight: bold; color: #64748b; }
+  .card img { width: 100%; aspect-ratio: 4/3; object-fit: contain; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; }
+  .card input { width: 100%; padding: 6px 8px; font-size: 14px; border: 1px solid #94a3b8; border-radius: 6px; margin: 0; }
+  .result-text { font-size: 13px; line-height: 1.4; }
+
+  /* 排行榜 */
+  .rank-item { display: flex; justify-content: space-between; align-items: center; background: #f8fafc; border: 2px solid #e2e8f0; padding: 10px 16px; border-radius: 10px; margin-bottom: 8px; font-weight: bold; cursor: pointer; }
+  .rank-item:hover { border-color: #4f46e5; background: #eef2ff; }
+  .rank-item.active { border-color: #4f46e5; background: #e0e7ff; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <!-- 首頁 -->
+  <div id="screen-home">
+    <h1>🎨 三秒畫憶（零設定多人版）</h1>
+    <p>16 個單字 × 極速作畫 × 記憶大考驗<br>免註冊、直接開房，邀請朋友一起來畫！</p>
+    <div class="lobby-box">
+      <div>
+        <input type="text" id="player-name" placeholder="輸入你的暱稱" maxlength="10">
+      </div>
+      <div style="margin-top: 10px;">
+        <button id="btn-create" class="success" onclick="createRoom()">🏠 建立新房間</button>
+      </div>
+      <hr style="margin: 18px 0; border: none; border-top: 1px solid #cbd5e1;">
+      <div>
+        <input type="text" id="join-code" placeholder="輸入 4 碼房號" maxlength="4" style="width: 150px; text-transform: uppercase; text-align: center;">
+        <button id="btn-join" onclick="joinRoom()">🚪 加入房間</button>
+      </div>
+    </div>
+    <p id="status-msg" style="color: #ef4444; font-weight: bold;"></p>
+    <p id="wordbank-status" style="font-size: 13px; color: #64748b;">正在載入題庫...</p>
+  </div>
+
+  <!-- 房間大廳 -->
+  <div id="screen-lobby" class="hidden">
+    <h1>🏠 遊戲大廳</h1>
+    <div class="lobby-box">
+      <div>房間代碼</div>
+      <div class="room-code" id="lobby-code">----</div>
+      <button class="outline" onclick="copyInviteLink()">🔗 複製邀請連結</button>
+    </div>
+
+    <div class="lobby-box">
+      <h2>⚙️ 遊戲設定（房主可調整）</h2>
+      <div class="settings-row">
+        <label>作畫秒數：
+          <select id="setting-seconds" onchange="updateSettings()">
+            <option value="3">3 秒（地獄笑果）</option>
+            <option value="5">5 秒（標準刺激）</option>
+            <option value="10">10 秒（優雅速寫）</option>
+          </select>
+        </label>
+        <label>題庫類型：
+          <select id="setting-category" onchange="updateSettings()">
+            <option value="mixed">🤪 全部大雜燴（超刺激）</option>
+            <option value="daily">🏠 日常物品</option>
+            <option value="work_rank">🪖 職場與軍階（地獄級）</option>
+            <option value="members">👨‍👩‍👧‍👦 成員與角色</option>
+            <option value="fashion">👕 服飾穿搭</option>
+            <option value="car_brands">🚗 車子品牌 Logo</option>
+          </select>
+        </label>
+      </div>
+      <p style="margin:0; font-size:13px; color:#64748b;">遊戲進行中請勿關閉分頁（尤其是房主）。</p>
+    </div>
+
+    <div class="lobby-box">
+      <h2>👥 房間玩家（<span id="player-count">0</span> 人）</h2>
+      <div class="player-list" id="player-list"></div>
+    </div>
+
+    <button id="btn-start" class="success hidden" onclick="startGame()">🚀 開始遊戲</button>
+    <p id="wait-host-msg" class="hidden">等待房主開始遊戲...</p>
+  </div>
+
+  <!-- 畫圖階段 -->
+  <div id="screen-draw" class="hidden">
+    <div class="top-bar">
+      <span id="progress">第 1 / 16 題</span>
+      <span class="timer" id="timer">3.0</span>
+    </div>
+    <div class="word-box" id="target-word">題目</div>
+    <div class="canvas-wrap">
+      <canvas id="canvas" width="320" height="240"></canvas>
+      <div id="overlay" class="overlay hidden">下一題準備...</div>
+    </div>
+    <div style="margin-top: 10px;">
+      <button class="secondary" onclick="clearCanvas()">清除重畫</button>
+    </div>
+  </div>
+
+  <!-- 作答階段 -->
+  <div id="screen-answer" class="hidden">
+    <h1>✍️ 看圖回想時間</h1>
+    <p>請看著你剛才畫的 16 張圖，依序輸入正確答案（英文不分大小寫）：</p>
+    <div id="answer-grid" class="grid"></div>
+    <button id="btn-submit" class="success" onclick="submitAnswers()">送出答案！</button>
+    <p id="wait-submit-msg" class="hidden" style="margin-top:12px; font-weight:bold; color:#4f46e5;">已送出！等待其他玩家完成中...</p>
+  </div>
+
+  <!-- 結算與大公開階段 -->
+  <div id="screen-result" class="hidden">
+    <h1>🏆 遊戲結算與靈魂畫作展</h1>
+    <p>點選下方玩家名字，就可以偷看他畫了什麼鬼東西！</p>
+    <div id="leaderboard"></div>
+    <h2 id="viewing-player-title" style="margin-top:20px;"></h2>
+    <div id="result-grid" class="grid"></div>
+    <button id="btn-back-lobby" class="outline hidden" onclick="backToLobby()">🔄 回到大廳再玩一局</button>
+  </div>
+</div>
+
+<script>
+// ==========================================
+// 1. 外部題庫讀取與不重複抽題
+// ==========================================
+let WORD_BANKS = { daily: [], work_rank: [], members: [], fashion: [], car_brands: [], mixed: [] };
+let wordsLoaded = false;
+
+fetch('./words.json')
+  .then(res => {
+    if (!res.ok) throw new Error('無法讀取 words.json');
+    return res.json();
+  })
+  .then(data => {
+    WORD_BANKS = {
+      ...data,
+      mixed: [
+        ...(data.daily || []),
+        ...(data.work_rank || []),
+        ...(data.members || []),
+        ...(data.fashion || []),
+        ...(data.car_brands || [])
+      ]
+    };
+    wordsLoaded = true;
+    document.getElementById('wordbank-status').textContent = `✅ 題庫已就緒（共 ${WORD_BANKS.mixed.length} 題）`;
+  })
+  .catch(() => {
+    document.getElementById('wordbank-status').textContent = '⚠️ 找不到 words.json，請確認檔案與 index.html 放在同一資料夾！';
+  });
+
+function drawUniqueWords(category, count) {
+  const fullPool = WORD_BANKS[category] || [];
+  if (fullPool.length === 0) return [];
+  const storageKey = `used_words_${category}`;
+  let used = JSON.parse(localStorage.getItem(storageKey) || '[]');
+
+  let available = fullPool.filter(word => !used.includes(word));
+  if (available.length < count) {
+    used = [];
+    available = [...fullPool];
+  }
+
+  const picked = available.sort(() => Math.random() - 0.5).slice(0, count);
+  localStorage.setItem(storageKey, JSON.stringify([...used, ...picked]));
+  return picked;
+}
+
+const TOTAL_ROUNDS = 16;
+const PEER_PREFIX = "drawmem-tw-";
+
+// ==========================================
+// 2. 狀態與變數
+// ==========================================
+let peer = null;
+let hostConn = null;
+let clientConns = {};
+let isHost = false;
+let roomCode = '';
+let myName = '';
+let myId = '';
+
+let gameState = {
+  status: 'lobby',
+  settings: { seconds: 3, category: 'mixed' },
+  players: {},
+  words: [],
+  submissions: {}
+};
+
+let localDrawings = [];
+let localRound = 0;
+let timerInterval = null;
+let canDraw = false;
+
+// 畫布初始化
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let isDrawing = false;
+ctx.lineWidth = 4;
+ctx.lineCap = 'round';
+ctx.lineJoin = 'round';
+ctx.strokeStyle = '#0f172a';
+
+function getPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return {
+    x: (clientX - rect.left) * (canvas.width / rect.width),
+    y: (clientY - rect.top) * (canvas.height / rect.height)
+  };
+}
+canvas.addEventListener('mousedown', (e) => { if (!canDraw) return; isDrawing = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); e.preventDefault(); });
+canvas.addEventListener('mousemove', (e) => { if (!isDrawing || !canDraw) return; const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); e.preventDefault(); });
+window.addEventListener('mouseup', () => isDrawing = false);
+canvas.addEventListener('touchstart', (e) => { if (!canDraw) return; isDrawing = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); e.preventDefault(); }, { passive: false });
+canvas.addEventListener('touchmove', (e) => { if (!isDrawing || !canDraw) return; const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); e.preventDefault(); }, { passive: false });
+window.addEventListener('touchend', () => isDrawing = false);
+
+function clearCanvas() {
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function showScreen(id) {
+  ['screen-home', 'screen-lobby', 'screen-draw', 'screen-answer', 'screen-result'].forEach(s => {
+    document.getElementById(s).classList.add('hidden');
+  });
+  document.getElementById(id).classList.remove('hidden');
+}
+
+function setStatus(msg) {
+  document.getElementById('status-msg').textContent = msg;
+}
+
+window.addEventListener('load', () => {
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get('room');
+  if (code) document.getElementById('join-code').value = code.toUpperCase();
+});
+
+// ==========================================
+// 3. PeerJS 建立房間與加入房間
+// ==========================================
+function generateCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let res = '';
+  for (let i = 0; i < 4; i++) res += chars[Math.floor(Math.random() * chars.length)];
+  return res;
+}
+
+function createRoom() {
+  myName = document.getElementById('player-name').value.trim();
+  if (!myName) return setStatus('請先輸入你的暱稱！');
+  if (!wordsLoaded) return setStatus('題庫尚未載入完成，請確認 words.json 是否存在！');
+
+  setStatus('正在建立房間...');
+  document.getElementById('btn-create').disabled = true;
+
+  roomCode = generateCode();
+  isHost = true;
+  peer = new Peer(PEER_PREFIX + roomCode);
+
+  peer.on('open', (id) => {
+    myId = id;
+    gameState.players = { [myId]: { name: myName, isHost: true } };
+    setStatus('');
+    updateLobbyUI();
+    showScreen('screen-lobby');
+  });
+
+  peer.on('connection', (conn) => {
+    conn.on('open', () => { clientConns[conn.peer] = conn; });
+    conn.on('data', (msg) => handleHostMessage(conn.peer, msg));
+    conn.on('close', () => {
+      delete clientConns[conn.peer];
+      delete gameState.players[conn.peer];
+      broadcastState();
+      updateLobbyUI();
+    });
+  });
+
+  peer.on('error', () => {
+    document.getElementById('btn-create').disabled = false;
+    setStatus('建立失敗（房號可能重複或網路異常），請再按一次！');
+  });
+}
+
+function joinRoom() {
+  myName = document.getElementById('player-name').value.trim();
+  const code = document.getElementById('join-code').value.trim().toUpperCase();
+  if (!myName || code.length !== 4) return setStatus('請輸入暱稱與 4 碼房號！');
+
+  setStatus('正在連線到房間...');
+  document.getElementById('btn-join').disabled = true;
+  roomCode = code;
+  isHost = false;
+
+  peer = new Peer();
+  peer.on('open', (id) => {
+    myId = id;
+    hostConn = peer.connect(PEER_PREFIX + roomCode);
+
+    hostConn.on('open', () => {
+      setStatus('');
+      hostConn.send({ type: 'JOIN', name: myName });
+      showScreen('screen-lobby');
+    });
+
+    hostConn.on('data', (msg) => handleClientMessage(msg));
+
+    hostConn.on('close', () => {
+      alert('與房主的連線已中斷！');
+      location.reload();
+    });
+  });
+
+  peer.on('error', () => {
+    document.getElementById('btn-join').disabled = false;
+    setStatus('找不到這個房間，請確認房號是否正確，或請房主保持網頁開啟！');
+  });
+}
+
+function handleHostMessage(senderId, msg) {
+  if (msg.type === 'JOIN') {
+    gameState.players[senderId] = { name: msg.name, isHost: false };
+    broadcastState();
+    updateLobbyUI();
+  } else if (msg.type === 'SUBMIT') {
+    gameState.submissions[senderId] = msg.data;
+    checkAllSubmitted();
+  }
+}
+
+function broadcastState(customMsg = null) {
+  const payload = customMsg || { type: 'STATE', state: gameState };
+  Object.values(clientConns).forEach(conn => {
+    if (conn.open) conn.send(payload);
+  });
+}
+
+function handleClientMessage(msg) {
+  if (msg.type === 'STATE') {
+    gameState = msg.state;
+    if (gameState.status === 'lobby') {
+      updateLobbyUI();
+      showScreen('screen-lobby');
+    } else if (gameState.status === 'result') {
+      renderResults();
+      showScreen('screen-result');
+    }
+  } else if (msg.type === 'START_GAME') {
+    gameState = msg.state;
+    beginDrawPhase();
+  }
+}
+
+function copyInviteLink() {
+  const url = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
+  navigator.clipboard.writeText(url).then(() => alert(`已複製邀請連結！\n房號：${roomCode}\n快傳給朋友吧！`));
+}
+
+function updateSettings() {
+  if (!isHost) return;
+  gameState.settings.seconds = parseInt(document.getElementById('setting-seconds').value);
+  gameState.settings.category = document.getElementById('setting-category').value;
+  broadcastState();
+}
+
+function updateLobbyUI() {
+  document.getElementById('lobby-code').textContent = roomCode;
+  const secSelect = document.getElementById('setting-seconds');
+  const catSelect = document.getElementById('setting-category');
+  secSelect.value = gameState.settings.seconds;
+  catSelect.value = gameState.settings.category;
+  secSelect.disabled = !isHost;
+  catSelect.disabled = !isHost;
+
+  const pList = document.getElementById('player-list');
+  pList.innerHTML = '';
+  const pids = Object.keys(gameState.players);
+  document.getElementById('player-count').textContent = pids.length;
+  pids.forEach(pid => {
+    const p = gameState.players[pid];
+    const span = document.createElement('span');
+    span.className = 'player-badge' + (p.isHost ? ' host' : '');
+    span.textContent = (p.isHost ? '👑 ' : '') + p.name;
+    pList.appendChild(span);
+  });
+
+  document.getElementById('btn-start').classList.toggle('hidden', !isHost);
+  document.getElementById('wait-host-msg').classList.toggle('hidden', isHost);
+}
+
+// ==========================================
+// 4. 遊戲進行邏輯
+// ==========================================
+function startGame() {
+  if (!isHost) return;
+  const cat = gameState.settings.category;
+  gameState.words = drawUniqueWords(cat, TOTAL_ROUNDS);
+  if (gameState.words.length === 0) {
+    alert('此分類題庫為空，請檢查 words.json！');
+    return;
+  }
+  gameState.submissions = {};
+  gameState.status = 'playing';
+
+  broadcastState({ type: 'START_GAME', state: gameState });
+  beginDrawPhase();
+}
+
+function beginDrawPhase() {
+  localDrawings = [];
+  localRound = 0;
+  showScreen('screen-draw');
+  nextRound();
+}
+
+function nextRound() {
+  if (localRound >= gameState.words.length) {
+    goToAnswerPhase();
+    return;
+  }
+  clearCanvas();
+  document.getElementById('progress').textContent = `第 ${localRound + 1} / ${gameState.words.length} 題`;
+  document.getElementById('target-word').textContent = gameState.words[localRound];
+  const overlay = document.getElementById('overlay');
+  overlay.classList.add('hidden');
+
+  const drawSeconds = gameState.settings.seconds;
+  canDraw = true;
+  const startTime = Date.now();
+  clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    const elapsed = (Date.now() - startTime) / 1000;
+    const remaining = Math.max(0, drawSeconds - elapsed);
+    document.getElementById('timer').textContent = remaining.toFixed(1);
+
+    if (remaining <= 0) {
+      clearInterval(timerInterval);
+      canDraw = false;
+      isDrawing = false;
+      localDrawings.push(canvas.toDataURL('image/jpeg', 0.4));
+      localRound++;
+
+      if (localRound < gameState.words.length) {
+        overlay.classList.remove('hidden');
+        setTimeout(nextRound, 900);
+      } else {
+        goToAnswerPhase();
+      }
+    }
+  }, 50);
+}
+
+function goToAnswerPhase() {
+  showScreen('screen-answer');
+  document.getElementById('btn-submit').disabled = false;
+  document.getElementById('wait-submit-msg').classList.add('hidden');
+  const grid = document.getElementById('answer-grid');
+  grid.innerHTML = '';
+
+  localDrawings.forEach((imgSrc, idx) => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="card-num">第 ${idx + 1} 題</div>
+      <img src="${imgSrc}" alt="畫作 ${idx + 1}">
+      <input type="text" id="ans-${idx}" placeholder="輸入答案..." autocomplete="off">
+    `;
+    grid.appendChild(card);
+  });
+}
+
+function isAnswerMatch(userAns, correctWord) {
+  return userAns.trim().toLowerCase() === correctWord.trim().toLowerCase();
+}
+
+function submitAnswers() {
+  const answers = [];
+  let score = 0;
+  gameState.words.forEach((correctWord, idx) => {
+    const val = (document.getElementById(`ans-${idx}`).value || '').trim();
+    answers.push(val);
+    if (isAnswerMatch(val, correctWord)) score++;
+  });
+
+  const subData = { name: myName, score, answers, drawings: localDrawings };
+  document.getElementById('btn-submit').disabled = true;
+  document.getElementById('wait-submit-msg').classList.remove('hidden');
+
+  if (isHost) {
+    gameState.submissions[myId] = subData;
+    checkAllSubmitted();
+  } else {
+    hostConn.send({ type: 'SUBMIT', data: subData });
+  }
+}
+
+function checkAllSubmitted() {
+  const totalPlayers = Object.keys(gameState.players).length;
+  const submittedCount = Object.keys(gameState.submissions).length;
+  if (submittedCount >= totalPlayers) {
+    gameState.status = 'result';
+    broadcastState();
+    renderResults();
+    showScreen('screen-result');
+  }
+}
+
+// ==========================================
+// 5. 結算與查看所有人畫作
+// ==========================================
+function renderResults() {
+  const subs = gameState.submissions || {};
+  const list = Object.keys(subs).map(uid => ({ uid, ...subs[uid] })).sort((a, b) => b.score - a.score);
+
+  const lb = document.getElementById('leaderboard');
+  lb.innerHTML = '';
+  list.forEach((p, idx) => {
+    const div = document.createElement('div');
+    div.className = 'rank-item';
+    div.innerHTML = `<span>#${idx + 1} ${p.name}</span><span>${p.score} / ${gameState.words.length} 分</span>`;
+    div.onclick = () => {
+      document.querySelectorAll('.rank-item').forEach(el => el.classList.remove('active'));
+      div.classList.add('active');
+      showPlayerGallery(p);
+    };
+    lb.appendChild(div);
+  });
+
+  if (list.length > 0) {
+    lb.firstChild.classList.add('active');
+    showPlayerGallery(list[0]);
+  }
+  document.getElementById('btn-back-lobby').classList.toggle('hidden', !isHost);
+}
+
+function showPlayerGallery(playerObj) {
+  document.getElementById('viewing-player-title').textContent = `🖼️ ${playerObj.name} 的靈魂畫作`;
+  const grid = document.getElementById('result-grid');
+  grid.innerHTML = '';
+
+  gameState.words.forEach((correctWord, idx) => {
+    const userAns = playerObj.answers?.[idx] || '';
+    const isCorrect = isAnswerMatch(userAns, correctWord);
+    const card = document.createElement('div');
+    card.className = `card ${isCorrect ? 'correct' : 'wrong'}`;
+    card.innerHTML = `
+      <div class="card-num">第 ${idx + 1} 題 ${isCorrect ? '✅' : '❌'}</div>
+      <img src="${playerObj.drawings?.[idx] || ''}" alt="畫作 ${idx + 1}">
+      <div class="result-text">
+        回答：<b>${userAns || '（空白）'}</b><br>
+        正解：<b style="color:#1d4ed8">${correctWord}</b>
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+function backToLobby() {
+  if (!isHost) return;
+  gameState.status = 'lobby';
+  gameState.words = [];
+  gameState.submissions = {};
+  broadcastState();
+  updateLobbyUI();
+  showScreen('screen-lobby');
+}
+</script>
+</body>
+</html>
